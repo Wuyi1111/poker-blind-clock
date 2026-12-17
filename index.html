@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>德州升盲计时器</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,#10483c,#06241f 70%,#041b17);color:#fffaf0;font:16px system-ui;text-align:center}
+main{width:min(90vw,640px);padding:24px 0}
+header{display:flex;align-items:center;justify-content:center;gap:16px;color:#edcd89;font-size:32px}
+header:before,header:after{content:'';height:1px;width:72px;background:#cda96188}
+h1{font-size:17px;letter-spacing:4px;font-weight:500;margin:4px 0 5vh}
+#state{font-size:16px;color:#b5cfc4;letter-spacing:2px}
+#blinds{font:bold min(10.8vw,76px) Arial;color:#f4d48e;margin:10px auto}
+#time{font:bold min(30vw,192px)/1.1 Arial;letter-spacing:-.045em;padding-right:.045em}
+aside{height:5px;background:#ffffff20;border-radius:8px;overflow:hidden;margin:3vh 4% 20px}
+i{display:block;height:100%;background:#eacd8f}
+footer,section{display:flex;gap:14px;margin:0 4%}
+span{flex:1;color:#92afa6;font:500 clamp(15px,4vw,22px) Arial}
+.active{color:#f4d48e;font-weight:bold}
+section{margin-top:3vh}
+label{display:block;margin-top:4vh;color:#c2d7ce}
+input{width:5em;padding:8px;margin:0 10px;background:#ffffff0c;border:1px solid #ffffff55;border-radius:9px;text-align:center;color:#f4d48e;font:bold 18px Arial}
+input:focus{outline:2px solid #f4d48e}
+input:disabled{opacity:.75}
+button{flex:1;border:1px solid #ffffff55;background:#ffffff0c;color:white;border-radius:15px;font:bold 21px system-ui;padding:19px 0;cursor:pointer}
+button:enabled{background:#f2d391;color:#102d24;border-color:transparent}
+button:disabled{opacity:.55;cursor:default}
+svg{vertical-align:-2px;margin-right:10px;fill:currentColor;width:18px;height:18px}
+footer{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0}
+footer button:enabled{background:#ffffff08;color:#c6ded6;border:1px solid #ffffff30;border-radius:9px;padding:12px 0;min-height:44px;white-space:nowrap;font:600 clamp(11px,3.25vw,17px) Arial}
+footer button:hover{border-color:#f4d48e}
+footer button[aria-pressed=true]{color:#ffdb91;border-color:#f4d48e;background:#f4d48e19}
+@media(max-width:340px){footer{grid-template-columns:repeat(2,1fr)}}
+h1{margin-bottom:2vh}aside{margin:2vh 0}nav{display:flex;justify-content:space-between;align-items:center;margin:14px 0;color:#bed6cd;font-size:14px}nav button:enabled{flex:none;background:none;color:#edcd89;font:16px system-ui;padding:9px}dialog{width:min(94vw,460px);color:white;background:#0c372e;border:1px solid #708d80;border-radius:18px;padding:20px;color-scheme:dark}dialog::backdrop{background:#0009}label{margin:10px 0;display:flex;align-items:center;justify-content:space-between}input{width:38%;margin:0}input[type=checkbox]{width:22px;height:22px;accent-color:#eacd8f}dialog button{padding:12px;font-size:16px}dialog button.secondary{color:white;background:#ffffff12}#pairs input{width:42%}#ante{color:#efcf89}#time{font-size:min(29vw,19vh,174px)}section{margin:2vh 0}#info{font-variant-numeric:tabular-nums}#blinds{overflow-wrap:anywhere}footer button{overflow:hidden}body:fullscreen{overflow:auto}
+</style>
+<main>
+<header>♠</header><h1>德州升盲计时器</h1>
+<div id="state"></div><div id="blinds"></div>
+<div id="time"></div><aside><i></i></aside>
+<nav id="info"><b id="next"></b><div id="total"></div></nav>
+<footer aria-label="切换盲注"></footer>
+<section>
+<button id="pause"><svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>暂停</button>
+<button id="resume"><svg viewBox="0 0 18 18"><path d="M3 0L17 9 3 18Z"/></svg>继续</button>
+</section>
+<nav><button id="full">⛶ 全屏</button><div id="status"></div><button id="settings">⚙ 设置</button></nav>
+</main>
+<dialog id="panel"><form id="form">
+<h2>比赛设置</h2>
+<label>每级时长（分钟）<input id="mins" type="number" required min="1" max="999"></label>
+<label>提前 30 秒提醒<input id="warn" type="checkbox"></label>
+<label>中文语音播报<input id="voice" type="checkbox"></label>
+<label>保持屏幕常亮<input id="awake" type="checkbox"></label>
+<label>大盲前注（等于大盲）<input id="bba" type="checkbox"></label>
+<label>每隔几级休息（0 关闭）<input id="gap" type="number" required min="0" max="7"></label>
+<label>休息时长（分钟）<input id="rest" type="number" required min="1" max="999"></label>
+<h3>小盲 / 大盲</h3><div id="pairs"></div>
+<p>修改时长会重新计时，重置比赛会保留设置。</p>
+<section><button type="button" class="secondary" id="reset">重置比赛</button><button class="secondary" type="button" id="cancel">取消</button><button>保存</button></section>
+</form></dialog>
+<script>
+const $=id=>document.getElementById(id), key='jade-clock-v1'
+const fresh=()=>({level:0,br:false,left:c.mins*60000,since:0,elapsed:0,alerted:false,done:false})
+let c={mins:10,warn:true,voice:true,awake:true,bba:false,gap:0,rest:5,pairs:[10,20,40,100,200,400,800,1600].map(n=>[n,n*2])},s=fresh(),audio,lock
+try{const saved=JSON.parse(localStorage.getItem(key));if(saved)({c,s}=saved)}catch{}
+function save(){try{localStorage.setItem(key,JSON.stringify({c,s}))}catch{$('status').textContent='无法保存进度'}}
+async function wake(){
+ if(!s.since||!c.awake){lock?.release();lock=null;return}
+ if(document.hidden||lock)return
+ try{lock=await navigator.wakeLock.request('screen');lock.onrelease=()=>{lock=null};if(!s.since||!c.awake)wake()}
+ catch{$('status').textContent='请手动保持亮屏'}
+}
+function notify(msg,short=false){
+ if(audio)[...(short?[880]:[660,880,1320])].forEach((hz,j)=>{
+ const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+j*.3
+ o.frequency.value=hz
+ g.gain.setValueAtTime(0,t)
+ g.gain.linearRampToValueAtTime(.38,t+.015)
+ g.gain.exponentialRampToValueAtTime(.001,t+.95)
+ o.connect(g).connect(audio.destination)
+ o.start(t);o.stop(t+1)
+ })
+ if(c.voice && window.speechSynthesis){
+ speechSynthesis.cancel()
+ const u=new SpeechSynthesisUtterance(msg)
+ u.lang='zh-CN';speechSynthesis.speak(u)
+ }
+}
+const duration=()=>60000*(s.br?c.rest:c.mins)
+const breakNext=()=>!s.br&&s.level<7&&c.gap&&(s.level+1)%c.gap===0
+const clock=n=>[Math.floor(n/60),n%60].map(v=>String(v).padStart(2,'0')).join(':')
+function tick(){
+ if(!s.since)return
+ const now=Date.now(),dt=Math.max(0,now-s.since)
+ s.since=now;s.left-=dt;s.elapsed+=dt
+ let changed=false
+ while(s.left<=0){
+  changed=true;s.alerted=false
+  if(s.level===7){s.elapsed+=s.left;s.left=s.since=0;s.done=true;wake();break}
+  if(breakNext())s.br=true
+  else{s.br=false;s.level++}
+  s.left+=duration()
+ }
+ if(changed){
+  const [a,b]=c.pairs[s.level]
+  save();notify(s.done?'比赛结束':s.br?'休息'+c.rest+'分钟':'小盲'+a+'，大盲'+b+(c.bba?'，大盲前注'+b:''))
+ }else if(c.warn&&!s.alerted&&s.left<=30000){
+  s.alerted=true;save();notify('还剩三十秒',true)
+ }
+}
+const buttons=c.pairs.map((pair,j)=>{
+ const b=document.createElement('button')
+ document.querySelector('footer').append(b)
+ b.onclick=()=>{
+  tick()
+  if(s.level===j&&!s.br&&!s.done)return
+  Object.assign(s,{level:j,br:false,left:c.mins*60000,done:false,alerted:false})
+  save();render()
+ }
+ $('pairs').insertAdjacentHTML('beforeend','<label>'+(j+1)+'<input aria-label="第'+(j+1)+'级小盲" type="number" min="1" max="99999" required>/<input aria-label="第'+(j+1)+'级大盲" type="number" min="1" max="99999" required></label>')
+ return b
+})
+function render(){
+ const [a,b]=c.pairs[s.level],n=Math.ceil(s.left/1000),t=Math.floor(s.elapsed/1000)
+ $('state').textContent='第 '+(s.level+1)+' 级 · '+(s.done?'已结束':s.since?'计时中':s.elapsed?'已暂停':'点击继续开始')+(!s.br&&c.bba?' · 前注 '+b:'')
+ $('blinds').textContent=s.br?'中场休息':a+' / '+b
+ $('time').textContent=clock(n)
+ $('time').style.fontSize=n>5999?'min(25vw,19vh,150px)':''
+ document.querySelector('i').style.width=s.left/duration()*100+'%'
+ $('next').textContent=breakNext()?'接下来休息 '+c.rest+' 分钟':s.level===7?'最后一级':'下一级 '+c.pairs[s.level+1].join(' / ')
+ $('total').textContent='已进行 '+String(Math.floor(t/3600)).padStart(2,'0')+':'+clock(t%3600)
+ $('pause').disabled=!s.since;$('resume').disabled=!!s.since
+ buttons.forEach((el,j)=>{
+  const name=c.pairs[j].join(' / ')
+  if(el.textContent!==name){el.textContent=name;el.style.fontSize=name.length>11?'min(2.7vw,15px)':''}
+  el.setAttribute('aria-pressed',j===s.level)
+ })
+}
+function enableAudio(){
+ if(window.AudioContext||window.webkitAudioContext){
+  audio??=new (window.AudioContext||window.webkitAudioContext)()
+  audio.resume()
+  if($('status').textContent==='点此恢复声音')$('status').textContent=''
+ }
+}
+document.addEventListener('click',enableAudio,{once:true})
+$('resume').onclick=()=>{
+ if(s.done)s=fresh()
+ s.since=Date.now();save();render();wake()
+ enableAudio()
+}
+$('pause').onclick=()=>{tick();s.since=0;wake();save();render()}
+const inputs=[...$('pairs').querySelectorAll('input')]
+$('settings').onclick=()=>{
+ for(const k in c)if(k!=='pairs')$(k)[typeof c[k]==='boolean'?'checked':'value']=c[k]
+ inputs.forEach((el,i)=>el.value=c.pairs.flat()[i])
+ $('panel').showModal()
+}
+$('cancel').onclick=()=>$('panel').close()
+$('reset').onclick=()=>{
+ if(confirm('清空比赛进度并回到第一级？')){s=fresh();wake();save();render();$('panel').close()}
+}
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ const pairs=c.pairs.map((_,j)=>inputs.slice(j*2,j*2+2).map(el=>+el.value))
+ if(pairs.some(([a,b])=>a>=b))return alert('大盲需要大于小盲')
+ tick()
+ const old=duration()
+ for(const k in c)if(k!=='pairs')c[k]=typeof c[k]==='boolean'?$(k).checked:+$(k).value
+ c.pairs=pairs
+ if(old!==duration()&&!s.done){s.left=duration();s.alerted=false}
+ $('status').textContent='';wake();save();render();$('panel').close()
+}
+$('full').onclick=async()=>{
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+ catch{alert('此浏览器不支持全屏，请尝试添加到主屏幕。')}
+}
+document.onfullscreenchange=()=>$('full').textContent=document.fullscreenElement?'退出全屏':'⛶ 全屏'
+document.onvisibilitychange=()=>{tick();render();wake()}
+tick();render();wake()
+if(s.since)$('status').textContent='点此恢复声音'
+setInterval(()=>{if(s.since){tick();render()}},250)
+</script></html>
